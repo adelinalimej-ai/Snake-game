@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Змейка 3D — Игра</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #0f0f1a; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+    canvas { display: block; }
+    #ui { position: fixed; inset: 0; pointer-events: none; }
+    #ui > * { pointer-events: auto; }
+    #top-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 20px; background: rgba(15,15,26,0.85); backdrop-filter: blur(8px);
+      border-bottom: 1px solid #2a2a4a;
+    }
+    #top-bar a { color: #888; text-decoration: none; font-size: 13px; transition: color 0.2s; }
+    #top-bar a:hover { color: #00ff88; }
+    #top-bar .logo { font-size: 14px; font-weight: 600; color: #e0e0e0; letter-spacing: 0.5px; }
+  </style>
+</head>
+<body>
+    <div id="ui">
+      <div id="top-bar">
+        <span class="logo">Змейка 3D</span>
+      </div>
+    </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    const GRID = 20;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x000000);
+
+    const frustum = GRID / 2 + 1;
+    const camera = new THREE.OrthographicCamera(-frustum, frustum, frustum, -frustum, 0.1, 100);
+    camera.position.set(0, 20, 0);
+    camera.lookAt(0, 0, 0);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    document.body.prepend(renderer.domElement);
+
+    const ambient = new THREE.AmbientLight(0x4466aa, 0.6);
+    scene.add(ambient);
+    const dirLight = new THREE.DirectionalLight(0xffffff, 2);
+    dirLight.position.set(10, 20, 10);
+    scene.add(dirLight);
+
+    const floorMat = new THREE.MeshStandardMaterial({
+      color: 0x1a2a1a,
+      roughness: 0.9, metalness: 0,
+    });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(GRID, GRID), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(0, -0.3, 0);
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const lineMat = new THREE.LineBasicMaterial({ color: 0x000000 });
+    const half = GRID / 2;
+    const gridLines = [];
+    for (let i = 0; i <= GRID; i++) {
+      const p = i - half;
+      const ptsX = [new THREE.Vector3(p, 0, -half), new THREE.Vector3(p, 0, half)];
+      const ptsZ = [new THREE.Vector3(-half, 0, p), new THREE.Vector3(half, 0, p)];
+      gridLines.push(new THREE.Line(new THREE.BufferGeometry().setFromPoints(ptsX), lineMat));
+      gridLines.push(new THREE.Line(new THREE.BufferGeometry().setFromPoints(ptsZ), lineMat));
+    }
+    const gridGroup = new THREE.Group();
+    gridLines.forEach(l => { l.position.y = -0.29; gridGroup.add(l); });
+    scene.add(gridGroup);
+
+    const borderMat = new THREE.LineBasicMaterial({ color: 0x000000 });
+    const borderPts = [
+      new THREE.Vector3(-half, 0, -half), new THREE.Vector3(half, 0, -half),
+      new THREE.Vector3(half, 0, half), new THREE.Vector3(-half, 0, half),
+      new THREE.Vector3(-half, 0, -half),
+    ];
+    const border = new THREE.Line(new THREE.BufferGeometry().setFromPoints(borderPts), borderMat);
+    border.position.y = -0.28;
+    scene.add(border);
+
+    // ----- Game Data -----
+    const snake = [
+      { col: 10, row: 10 },
+      { col: 9, row: 10 },
+    ];
+    let direction = { col: 1, row: 0 };
+    let nextDir = { col: 1, row: 0 };
+    let growPending = 0;
+    let score = 0;
+    let speed = 300;
+    let gameState = 'playing';
+    let moveCount = 0;
+    const foodItems = [];
+    const obstacleKeys = new Set();
+    const obstacleMeshes = [];
+    const FOOD_WEIGHTS = [
+      { type: 'coin', weight: 0.60 },
+      { type: 'gem',  weight: 0.20 },
+      { type: 'cat',  weight: 0.05 },
+      { type: null,   weight: 0.15 },
+    ];
+
+    // ----- Helpers -----
+    function cellToWorld(col, row) {
+      return new THREE.Vector3(col - GRID/2 + 0.5, 0, row - GRID/2 + 0.5);
+    }
+    function key(col, row) { return `${col},${row}`; }
+    function snakeCellSet() {
+      const s = new Set();
+      snake.forEach(p => s.add(key(p.col, p.row)));
+      return s;
+    }
+    function occupiedSet() {
+      const s = snakeCellSet();
+      obstacleKeys.forEach(k => s.add(k));
+      foodItems.forEach(f => s.add(key(f.col, f.row)));
+      return s;
+    }
+    function getFreeCell() {
+      const occ = occupiedSet();
+      const free = [];
+      for (let col = 0; col < GRID; col++)
+        for (let row = 0; row < GRID; row++)
+          if (!occ.has(key(col, row))) free.push({ col, row });
+      if (free.length === 0) return null;
+      return free[Math.floor(Math.random() * free.length)];
+    }
+    function rollFoodType() {
+      const r = Math.random();
+      let cum = 0;
+      for (const fw of FOOD_WEIGHTS) {
+        cum += fw.weight;
+        if (r < cum) return fw.type;
+      }
+      return null;
+    }
+
+    // ----- Snake -----
+    const snakeMat = new THREE.MeshStandardMaterial({
+      color: 0x4488ff, roughness: 0.3, metalness: 0.1,
+      emissive: 0x4488ff, emissiveIntensity: 0.15,
+    });
+    const headMat = new THREE.MeshStandardMaterial({
+      color: 0x6666ff, roughness: 0.2, metalness: 0.3,
+    });
+    const segGeo = new THREE.BoxGeometry(1, 0.5, 1);
+    const snakeMeshes = [];
+
+    function syncSnakeMeshes() {
+      while (snakeMeshes.length < snake.length) {
+        const m = new THREE.Mesh(segGeo, snakeMat);
+        m.castShadow = true;
+        scene.add(m);
+        snakeMeshes.push(m);
+      }
+      while (snakeMeshes.length > snake.length) {
+        const m = snakeMeshes.pop();
+        scene.remove(m);
+      }
+      snakeMeshes.forEach((m, i) => { m.material = i === 0 ? headMat : snakeMat; });
+    }
+
+    function setSnakeVisuals(t) {
+      const p = Math.min(1, t);
+      for (let i = 0; i < snakeMeshes.length && i < snake.length; i++) {
+        const m = snakeMeshes[i];
+        const seg = snake[i];
+        const to = cellToWorld(seg.col, seg.row);
+        to.y = 0.1;
+        const from = m.userData.from;
+        if (from) {
+          const dx = to.x - from.x;
+          const dz = to.z - from.z;
+          if (Math.abs(dx) > GRID/2 || Math.abs(dz) > GRID/2) {
+            m.position.copy(to);
+          } else {
+            m.position.x = from.x + dx * p;
+            m.position.z = from.z + dz * p;
+          }
+          m.position.y = 0.1;
+        } else {
+          m.position.copy(to);
+        }
+      }
+    }
+
+    // init meshes
+    syncSnakeMeshes();
+    snake.forEach((seg, i) => {
+      const p = cellToWorld(seg.col, seg.row);
+      p.y = 0.1;
+      snakeMeshes[i].position.copy(p);
+      snakeMeshes[i].userData.from = null;
+    });
+
+    // ----- Obstacles -----
+    const obsMat = new THREE.MeshStandardMaterial({
+      color: 0xcc3333, roughness: 0.7, metalness: 0.1,
+      emissive: 0x441111, emissiveIntensity: 0.1,
+    });
+    const obsGeo = new THREE.BoxGeometry(1, 0.6, 1);
+
+    function clearObstacles() {
+      obstacleMeshes.forEach(m => { scene.remove(m); });
+      obstacleMeshes.length = 0;
+      obstacleKeys.clear();
+    }
+
+    function addObstacle() {
+      const occ = occupiedSet();
+      const free = [];
+      for (let col = 0; col < GRID; col++)
+        for (let row = 0; row < GRID; row++)
+          if (!occ.has(key(col, row))) free.push({ col, row });
+      if (free.length === 0) return false;
+      const cell = free[Math.floor(Math.random() * free.length)];
+      const k = key(cell.col, cell.row);
+      obstacleKeys.add(k);
+      const m = new THREE.Mesh(obsGeo, obsMat);
+      const p = cellToWorld(cell.col, cell.row);
+      m.position.copy(p);
+      m.position.y = 0.15;
+      m.castShadow = true;
+      scene.add(m);
+      obstacleMeshes.push(m);
+      return true;
+    }
+
+    function spawnObstacles(count) {
+      for (let i = 0; i < count; i++) addObstacle();
+    }
+
+    function respawnObstacles() {
+      const cur = obstacleKeys.size;
+      clearObstacles();
+      spawnObstacles(cur);
+    }
+
+    // initial obstacles — always 3-4
+    spawnObstacles(3 + Math.floor(Math.random() * 2));
+
+    // ----- Food -----
+    const foodGeo = {
+      coin: new THREE.CylinderGeometry(0.35, 0.35, 0.1, 16),
+      gem: new THREE.BoxGeometry(0.6, 0.6, 0.6),
+      cat: new THREE.OctahedronGeometry(0.3),
+    };
+    const foodMat = {
+      coin: new THREE.MeshStandardMaterial({ color: 0xffcc00, roughness: 0.2, metalness: 0.8, emissive: 0xffaa00, emissiveIntensity: 0.2 }),
+      gem: new THREE.MeshStandardMaterial({ color: 0xff8844, roughness: 0.5, metalness: 0, emissive: 0xff6622, emissiveIntensity: 0.1 }),
+      cat: new THREE.MeshStandardMaterial({ color: 0x44ff88, roughness: 0.1, metalness: 0.6, emissive: 0x22ff66, emissiveIntensity: 0.2 }),
+    };
+
+    function spawnFoodAt(col, row, type) {
+      const m = new THREE.Mesh(foodGeo[type], foodMat[type]);
+      const p = cellToWorld(col, row);
+      m.position.copy(p);
+      m.position.y = 0.2;
+      m.castShadow = true;
+      scene.add(m);
+      foodItems.push({ col, row, type, mesh: m });
+    }
+
+    function spawnFood() {
+      if (foodItems.length >= 3) return;
+      let type = rollFoodType();
+      if (!type) type = 'coin';
+      const cell = getFreeCell();
+      if (!cell) return;
+      spawnFoodAt(cell.col, cell.row, type);
+    }
+
+    // fill board with 2-3 food
+    for (let i = 0; i < 3; i++) spawnFood();
+
+    // ----- Movement -----
+    const dirMap = {
+      ArrowUp:    { col: 0,  row: -1 },
+      ArrowDown:  { col: 0,  row: 1  },
+      ArrowLeft:  { col: -1, row: 0  },
+      ArrowRight: { col: 1,  row: 0  },
+    };
+    document.addEventListener('keydown', e => {
+      const d = dirMap[e.key];
+      if (!d || gameState !== 'playing') return;
+      // prevent 180 degree turn
+      if (d.col === -direction.col && d.row === -direction.row) return;
+      nextDir = d;
+    });
+
+    function moveSnake() {
+      direction = nextDir;
+      const head = snake[0];
+      let cc = head.col + direction.col;
+      let rr = head.row + direction.row;
+
+      // wrap around walls
+      if (cc < 0) cc = GRID - 1;
+      else if (cc >= GRID) cc = 0;
+      if (rr < 0) rr = GRID - 1;
+      else if (rr >= GRID) rr = 0;
+
+      const ck = key(cc, rr);
+
+      // obstacle
+      if (obstacleKeys.has(ck)) { gameOver(); return; }
+
+      // self collision (skip tail if not growing — it will move)
+      const skipTail = growPending > 0 ? -1 : snake.length - 1;
+      for (let i = 0; i < snake.length; i++) {
+        if (i === skipTail) continue;
+        if (snake[i].col === cc && snake[i].row === rr) { gameOver(); return; }
+      }
+
+      // eat food
+      let ate = false;
+      for (let i = foodItems.length - 1; i >= 0; i--) {
+        const f = foodItems[i];
+        if (f.col === cc && f.row === rr) {
+          scene.remove(f.mesh);
+          foodItems.splice(i, 1);
+          score += f.type === 'gem' ? 5 : f.type === 'cat' ? 10 : 1;
+          growPending += f.type === 'cat' ? 3 : 1;
+          ate = true;
+          break;
+        }
+      }
+
+      // capture from positions
+      snakeMeshes.forEach(m => {
+        m.userData.from = m.position.clone();
+      });
+
+      // insert new head
+      snake.unshift({ col: cc, row: rr });
+
+      // remove tail if not growing
+      if (growPending > 0) {
+        growPending--;
+      } else {
+        snake.pop();
+      }
+
+      // sync mesh count
+      syncSnakeMeshes();
+
+      // snap new meshes (grown segments) to target
+      for (let i = 0; i < snakeMeshes.length; i++) {
+        if (!snakeMeshes[i].userData.from) {
+          const to = cellToWorld(snake[i].col, snake[i].row);
+          to.y = 0.1;
+          snakeMeshes[i].userData.from = to.clone();
+        }
+      }
+
+      // portal wrap: teleport all meshes to exact new positions
+      if (cc !== head.col + direction.col || rr !== head.row + direction.row) {
+        snakeMeshes.forEach((m, i) => {
+          if (i < snake.length) {
+            const to = cellToWorld(snake[i].col, snake[i].row);
+            to.y = 0.1;
+            m.userData.from = to.clone();
+          }
+        });
+      }
+
+      // spawn new food if ate
+      if (ate) spawnFood();
+
+      // speed up
+      speed = Math.max(100, speed - 0.8);
+
+      updateScoreUI();
+    }
+
+    // ----- UI -----
+    const scoreEl = document.createElement('span');
+    scoreEl.style.cssText = 'color:#fff; font-size:15px; font-weight:600; letter-spacing:0.5px;';
+    document.querySelector('#top-bar').appendChild(scoreEl);
+
+    function updateScoreUI() {
+      scoreEl.textContent = `Очки: ${score}`;
+    }
+    updateScoreUI();
+
+    // game over overlay
+    const goEl = document.createElement('div');
+    goEl.style.cssText = 'position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; background:rgba(0,0,0,0.8); z-index:10; opacity:0; pointer-events:none; transition:opacity 0.4s;';
+    goEl.innerHTML = '<div style="font-size:48px; font-weight:700; color:#ff4444; margin-bottom:8px;">Игра окончена</div><div id="final-score" style="font-size:22px; color:#aaa; margin-bottom:24px;"></div><button id="restart-btn" style="padding:10px 32px; font-size:16px; border:2px solid #00ff88; background:transparent; color:#00ff88; border-radius:6px; cursor:pointer;">Заново</button>';
+    document.body.appendChild(goEl);
+    const goContainer = goEl;
+    const finalScoreEl = goContainer.querySelector('#final-score');
+    goContainer.querySelector('#restart-btn').addEventListener('click', () => location.reload());
+
+    function gameOver() {
+      gameState = 'gameover';
+      finalScoreEl.textContent = `Счёт: ${score}`;
+      goContainer.style.opacity = '1';
+      goContainer.style.pointerEvents = 'auto';
+    }
+
+    // ----- Resize -----
+    window.addEventListener('resize', () => {
+      const a = window.innerWidth / window.innerHeight;
+      camera.left = -frustum * a;
+      camera.right = frustum * a;
+      camera.top = frustum;
+      camera.bottom = -frustum;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // ----- Game Loop -----
+    let lastTime = 0;
+    let moveProgress = 0;
+    function animate(time) {
+      requestAnimationFrame(animate);
+      if (gameState === 'playing') {
+        if (lastTime === 0) lastTime = time;
+        const delta = time - lastTime;
+        lastTime = time;
+        moveProgress += delta / speed;
+        while (moveProgress >= 1) {
+          moveSnake();
+          moveProgress -= 1;
+        }
+        setSnakeVisuals(moveProgress);
+      }
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Каталог 3D моделей — Змейка</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #0f0f1a;
+      color: #e0e0e0;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 40px 20px;
+    }
+    h1 {
+      font-size: 28px;
+      font-weight: 600;
+      margin-bottom: 8px;
+      letter-spacing: 0.5px;
+    }
+    .subtitle {
+      color: #888;
+      margin-bottom: 40px;
+      font-size: 14px;
+    }
+    .nav-link {
+      color: #00ff88;
+      text-decoration: none;
+      font-size: 13px;
+      margin-bottom: 30px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 16px;
+      border: 1px solid #2a2a4a;
+      border-radius: 8px;
+      transition: all 0.2s;
+    }
+    .nav-link:hover {
+      background: rgba(0, 255, 136, 0.1);
+      border-color: #00ff88;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 20px;
+      width: 100%;
+      max-width: 1040px;
+    }
+    .card {
+      background: #1a1a2e;
+      border: 1px solid #2a2a4a;
+      border-radius: 12px;
+      padding: 28px 24px;
+      text-decoration: none;
+      color: inherit;
+      transition: all 0.25s ease;
+      position: relative;
+      overflow: hidden;
+    }
+    .card:hover {
+      border-color: #00ff88;
+      transform: translateY(-4px);
+      box-shadow: 0 8px 30px rgba(0, 255, 136, 0.1);
+    }
+    .card-number {
+      font-size: 48px;
+      font-weight: 700;
+      color: #00ff88;
+      opacity: 0.15;
+      position: absolute;
+      top: 8px;
+      right: 16px;
+      line-height: 1;
+      user-select: none;
+    }
+    .card-title {
+      font-size: 20px;
+      font-weight: 600;
+      margin-bottom: 4px;
+      position: relative;
+      z-index: 1;
+    }
+    .card-en {
+      font-size: 13px;
+      color: #666;
+      margin-bottom: 12px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    .card-info {
+      font-size: 13px;
+      color: #999;
+      display: flex;
+      gap: 16px;
+    }
+    .card-info span {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .card-badge {
+      display: inline-block;
+      padding: 2px 10px;
+      border-radius: 10px;
+      font-size: 11px;
+      font-weight: 500;
+      margin-top: 8px;
+      background: rgba(0, 255, 136, 0.1);
+      color: #00ff88;
+      border: 1px solid rgba(0, 255, 136, 0.2);
+    }
+    .notice {
+      margin-top: 40px;
+      padding: 12px 20px;
+      background: #1a1a2e;
+      border: 1px solid #2a2a4a;
+      border-radius: 8px;
+      font-size: 13px;
+      color: #888;
+      max-width: 600px;
+      text-align: center;
+    }
+    .notice code {
+      color: #00ff88;
+      background: rgba(0, 255, 136, 0.1);
+      padding: 2px 8px;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+  <h1>Каталог 3D моделей</h1>
+  <p class="subtitle">Ассеты для игры «Змейка 3D»</p>
+
+  <div class="grid">
+    <a class="card" href="01-snake.html">
+      <div class="card-number">01</div>
+      <div class="card-title">Змея</div>
+      <div class="card-en">Snake</div>
+      <div class="card-info">
+        <span>🎨 8 скинов</span>
+        <span>📦 FBX</span>
+      </div>
+      <div class="card-badge">8 текстурных вариантов</div>
+    </a>
+
+    <a class="card" href="02-cat.html">
+      <div class="card-number">02</div>
+      <div class="card-title">Кот</div>
+      <div class="card-en">Cat</div>
+      <div class="card-info">
+        <span>🎨 5 материалов</span>
+        <span>📦 FBX</span>
+      </div>
+      <div class="card-badge">Детальная модель</div>
+    </a>
+
+    <a class="card" href="03-coin.html">
+      <div class="card-number">03</div>
+      <div class="card-title">Монета</div>
+      <div class="card-en">Coin</div>
+      <div class="card-info">
+        <span>🎨 PBR текстуры</span>
+        <span>📦 FBX</span>
+      </div>
+      <div class="card-badge">PBR материалы</div>
+    </a>
+
+    <a class="card" href="04-stone.html">
+      <div class="card-number">04</div>
+      <div class="card-title">Камень</div>
+      <div class="card-en">Stone</div>
+      <div class="card-info">
+        <span>🎨 PBR + LowPoly</span>
+        <span>📦 FBX · OBJ</span>
+      </div>
+      <div class="card-badge">Препятствие</div>
+    </a>
+
+    <a class="card" href="05-ruby.html">
+      <div class="card-number">05</div>
+      <div class="card-title">Рубин</div>
+      <div class="card-en">Ruby</div>
+      <div class="card-info">
+        <span>💎 Октаэдр</span>
+        <span>🎨 процедурный</span>
+      </div>
+      <div class="card-badge">Драгоценный камень</div>
+    </a>
+
+    <a class="card" href="06-sapphire.html">
+      <div class="card-number">06</div>
+      <div class="card-title">Сапфир</div>
+      <div class="card-en">Sapphire</div>
+      <div class="card-info">
+        <span>💎 Додекаэдр</span>
+        <span>🎨 процедурный</span>
+      </div>
+      <div class="card-badge">Драгоценный камень</div>
+    </a>
+
+    <a class="card" href="07-emerald.html">
+      <div class="card-number">07</div>
+      <div class="card-title">Изумруд</div>
+      <div class="card-en">Emerald</div>
+      <div class="card-info">
+        <span>💎 Икосаэдр</span>
+        <span>🎨 процедурный</span>
+      </div>
+      <div class="card-badge">Драгоценный камень</div>
+    </a>
+
+    <a class="card" href="08-amethyst.html">
+      <div class="card-number">08</div>
+      <div class="card-title">Аметист</div>
+      <div class="card-en">Amethyst</div>
+      <div class="card-info">
+        <span>💎 Тетраэдр</span>
+        <span>🎨 процедурный</span>
+      </div>
+      <div class="card-badge">Драгоценный камень</div>
+    </a>
+  </div>
+
+  <div class="notice">
+    ⚠️ Не открывайте файлы двойным кликом! Используйте сервер.<br>
+    Запустите <code>start.bat</code> → браузер откроется сам
+  </div>
+</body>
+</html>
