@@ -46,8 +46,6 @@
     const GRID = 20;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x222222);
-
     const frustum = GRID / 2 + 1;
     const camera = new THREE.OrthographicCamera(-frustum, frustum, frustum, -frustum, 0.1, 100);
     camera.position.set(0, 20, 0);
@@ -69,7 +67,7 @@
       camera.updateProjectionMatrix();
     }
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     document.body.prepend(renderer.domElement);
@@ -101,15 +99,6 @@
     const fillLight = new THREE.DirectionalLight(0x8888ff, 0.3);
     fillLight.position.set(-10, 5, -10);
     scene.add(fillLight);
-
-    const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x333333,
-      roughness: 0.9, metalness: 0,
-    });
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(GRID, GRID), floorMat);
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.set(0, -0.3, 0);
-    scene.add(floor);
 
     const lineMat = new THREE.LineBasicMaterial({ color: 0x000000 });
     const half = GRID / 2;
@@ -813,12 +802,15 @@
       const tl = new THREE.TextureLoader();
       const loadTex = path => new Promise(resolve => tl.load(enc(path), resolve));
 
-      // load all assets in parallel
+      // load assets in parallel
+      const bgImg = new Image();
+      const bgLoad = new Promise(resolve => { bgImg.onload = resolve; bgImg.src = enc('ассеты/фон игры.PNG'); });
       const [headTexP, obsTexP, coinFbxP, catFbxP] = await Promise.all([
         loadTex('ассеты/змея/голова .png'),
         loadTex('ассеты/текстура камня/Floor/FloorDeffuse.png'),
         fbxLoader.loadAsync(enc('ассеты/монета/source/coin.fbx')),
         fbxLoader.loadAsync(enc('ассеты/котик/source/cat7.fbx')),
+        bgLoad,
       ]);
 
       headTex = headTexP;
@@ -908,6 +900,7 @@
       img.src = enc('ассеты/главное меню.PNG');
       loadingEl.querySelector('#start-btn').addEventListener('click', () => {
         loadingEl.remove();
+        document.body.style.background = 'url(' + bgImg.src + ') no-repeat center/cover fixed';
         gameStarted = true;
       });
     }
