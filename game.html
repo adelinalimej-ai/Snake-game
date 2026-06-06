@@ -5,26 +5,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Сокровище поднебесной — Игра</title>
   <style>
+    @font-face { font-family: 'ChinaCyr'; src: url('шрифт/ChinaCyr.ttf') format('truetype'); font-weight: normal; font-style: normal; }
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { background: #0f0f1a; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
     canvas { display: block; }
-    #ui { position: fixed; inset: 0; pointer-events: none; }
-    #ui > * { pointer-events: auto; }
     #top-bar {
-      position: fixed; top: 0; left: 0; right: 0; z-index: 5;
+      position: fixed; top: 0; left: 0; right: 0; z-index: 30;
       display: flex; align-items: center; justify-content: space-between;
-      padding: 8px 16px; pointer-events: none;
+      padding: 12px 28px; pointer-events: none;
     }
-    #score-display { color: #fff; font-size: 20px; font-weight: 700; text-shadow: 0 0 8px rgba(0,0,0,0.8); }
-    #highscore-display { color: #ffcc00; font-size: 20px; font-weight: 700; text-shadow: 0 0 8px rgba(0,0,0,0.8); }
+    #score-display { font-family: 'ChinaCyr', sans-serif; color: #fff; font-size: 24px; text-shadow: 0 0 8px rgba(0,0,0,0.8); }
+    #highscore-display { font-family: 'ChinaCyr', sans-serif; color: #fff; font-size: 24px; text-shadow: 0 0 8px rgba(0,0,0,0.8); }
   </style>
 </head>
 <body>
-    <div id="ui">
-      <div id="top-bar">
-        <span id="score-display">0</span>
-        <span id="highscore-display">0</span>
-      </div>
+    <div id="top-bar">
+      <span id="score-display">0</span>
+      <span id="highscore-display">0</span>
     </div>
 
   <script type="importmap">
