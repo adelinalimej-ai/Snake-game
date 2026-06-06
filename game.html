@@ -740,13 +740,13 @@
     // pause overlay
     const pauseEl = document.createElement('div');
     pauseEl.style.cssText = 'position:fixed; inset:0; z-index:10; opacity:0; pointer-events:none; transition:opacity 0.3s;';
-    pauseEl.innerHTML = '<div id="pause-bg" style="position:fixed; inset:0; background:black no-repeat center/contain; display:flex; align-items:center; justify-content:center;"></div>';
+    pauseEl.innerHTML = '<div id="pause-bg" style="position:fixed; inset:0; background:black no-repeat center/contain;"><div id="pause-btn" style="position:fixed; left:5%; bottom:8%; width:22%; height:14%; background:transparent; cursor:pointer;"></div></div>';
     document.body.appendChild(pauseEl);
     const pauseBg = document.getElementById('pause-bg');
     const pauseImg = new Image();
     pauseImg.onload = () => { pauseBg.style.backgroundImage = 'url(' + pauseImg.src + ')'; };
     pauseImg.src = enc('ассеты/пауза.PNG');
-    pauseBg.addEventListener('click', () => {
+    document.getElementById('pause-btn').addEventListener('click', () => {
       if (gameStarted && gameState === 'playing' && isPaused) {
         isPaused = false;
         pauseEl.style.opacity = '0';
@@ -757,7 +757,7 @@
     // game over overlays
     const goEl = document.createElement('div');
     goEl.style.cssText = 'position:fixed; inset:0; z-index:10; opacity:0; pointer-events:none; transition:opacity 0.4s;';
-    goEl.innerHTML = '<div id="go-bg" style="position:fixed; inset:0; background:black no-repeat center/contain; display:flex; align-items:center; justify-content:center;"><button id="restart-btn" style="position:absolute; width:18%; height:8%; left:41%; top:55%; background:transparent; border:none; cursor:pointer;"></button></div>';
+    goEl.innerHTML = '<div id="go-bg" style="position:fixed; inset:0; background:black no-repeat center/contain;"><div id="restart-btn" style="position:fixed; left:5%; bottom:8%; width:22%; height:14%; background:transparent; cursor:pointer;"></div></div>';
     document.body.appendChild(goEl);
     const goBg = document.getElementById('go-bg');
     const goImg = new Image();
@@ -772,7 +772,7 @@
       goEl.style.opacity = '1';
       goEl.style.pointerEvents = 'auto';
     }
-    goBg.querySelector('#restart-btn').addEventListener('click', () => location.reload());
+    document.getElementById('restart-btn').addEventListener('click', () => location.reload());
 
     // ----- Resize -----
     window.addEventListener('resize', () => {
@@ -901,7 +901,7 @@
       progress();
 
       loadingEl.style.background = 'none';
-      loadingEl.innerHTML = '<div id="menu-bg" style="position:fixed; inset:0; background:black no-repeat center/contain; display:flex; align-items:center; justify-content:center;"><button id="start-btn" style="position:absolute; width:18%; height:8%; left:41%; top:55%; background:transparent; border:none; cursor:pointer;"></button></div>';
+      loadingEl.innerHTML = '<div id="menu-bg" style="position:fixed; inset:0; background:black no-repeat center/contain;"><div id="start-btn" style="position:fixed; left:5%; bottom:8%; width:22%; height:14%; background:transparent; cursor:pointer;"></div></div>';
       const menuImg = document.getElementById('menu-bg');
       const img = new Image();
       img.onload = () => { menuImg.style.backgroundImage = 'url(' + img.src + ')'; };
