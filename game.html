@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Змейка 3D — Игра</title>
+  <title>Сокровище поднебесной — Игра</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { background: #0f0f1a; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
@@ -23,7 +23,7 @@
 <body>
     <div id="ui">
       <div id="top-bar">
-        <span class="logo">Змейка 3D</span>
+        <span class="logo">Сокровище поднебесной</span>
       </div>
     </div>
 
@@ -38,37 +38,80 @@
 
   <script type="module">
     import * as THREE from 'three';
+    import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+    const fbxLoader = new FBXLoader();
+
+
+    function enc(path) {
+      return path.split('/').map(s => encodeURIComponent(s)).join('/');
+    }
 
     const GRID = 20;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x000000);
+    scene.background = new THREE.Color(0x222222);
 
     const frustum = GRID / 2 + 1;
     const camera = new THREE.OrthographicCamera(-frustum, frustum, frustum, -frustum, 0.1, 100);
     camera.position.set(0, 20, 0);
     camera.lookAt(0, 0, 0);
 
+    function fitCamera() {
+      const a = window.innerWidth / window.innerHeight;
+      if (a > 1) {
+        camera.left = -frustum * a;
+        camera.right = frustum * a;
+        camera.top = frustum;
+        camera.bottom = -frustum;
+      } else {
+        camera.left = -frustum;
+        camera.right = frustum;
+        camera.top = frustum / a;
+        camera.bottom = -frustum / a;
+      }
+      camera.updateProjectionMatrix();
+    }
+
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = true;
     document.body.prepend(renderer.domElement);
+    fitCamera();
 
-    const ambient = new THREE.AmbientLight(0x4466aa, 0.6);
+    // environment map for reflections
+    function makeCubeFace(color) {
+      const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+      g.addColorStop(0, '#ffffff'); g.addColorStop(0.3, color); g.addColorStop(1, '#000000');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
+      return c;
+    }
+    const images = [
+      makeCubeFace('#4488ff'), makeCubeFace('#8844cc'),
+      makeCubeFace('#44bbff'), makeCubeFace('#6644aa'),
+      makeCubeFace('#88ddff'), makeCubeFace('#442266'),
+    ];
+    const cubeTex = new THREE.CubeTexture(images);
+    cubeTex.needsUpdate = true;
+    scene.environment = cubeTex;
+
+    const ambient = new THREE.AmbientLight(0xffffff, 1.2);
     scene.add(ambient);
-    const dirLight = new THREE.DirectionalLight(0xffffff, 2);
-    dirLight.position.set(10, 20, 10);
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.6);
+    dirLight.position.set(0, 20, 0);
     scene.add(dirLight);
+    const fillLight = new THREE.DirectionalLight(0x8888ff, 0.3);
+    fillLight.position.set(-10, 5, -10);
+    scene.add(fillLight);
 
     const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x1a2a1a,
+      color: 0x333333,
       roughness: 0.9, metalness: 0,
     });
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(GRID, GRID), floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(0, -0.3, 0);
-    floor.receiveShadow = true;
     scene.add(floor);
 
     const lineMat = new THREE.LineBasicMaterial({ color: 0x000000 });
@@ -106,15 +149,20 @@
     let score = 0;
     let speed = 300;
     let gameState = 'playing';
+    let isPaused = false;
+    let gameStarted = false;
     let moveCount = 0;
     const foodItems = [];
     const obstacleKeys = new Set();
     const obstacleMeshes = [];
     const FOOD_WEIGHTS = [
-      { type: 'coin', weight: 0.60 },
-      { type: 'gem',  weight: 0.20 },
-      { type: 'cat',  weight: 0.05 },
-      { type: null,   weight: 0.15 },
+      { type: 'coin', weight: 0.50 },
+      { type: 'ruby', weight: 0.10 },
+      { type: 'sapphire', weight: 0.10 },
+      { type: 'emerald', weight: 0.10 },
+      { type: 'amethyst', weight: 0.10 },
+      { type: 'gem',  weight: 0.05 },
+      { type: null,   weight: 0.05 },
     ];
 
     // ----- Helpers -----
@@ -152,70 +200,176 @@
       return null;
     }
 
-    // ----- Snake -----
-    const snakeMat = new THREE.MeshStandardMaterial({
-      color: 0x4488ff, roughness: 0.3, metalness: 0.1,
-      emissive: 0x4488ff, emissiveIntensity: 0.15,
-    });
-    const headMat = new THREE.MeshStandardMaterial({
-      color: 0x6666ff, roughness: 0.2, metalness: 0.3,
-    });
-    const segGeo = new THREE.BoxGeometry(1, 0.5, 1);
-    const snakeMeshes = [];
+    // ----- Snake (PNG head + body) -----
+    let snakeReady = false;
+    let headMesh = null;
+    const bodyMeshes = [];
+
+    const texLoader = new THREE.TextureLoader();
+    let headTex = null;
+
+    function dirToAngle(col, row) {
+      return Math.atan2(-row, col) - Math.PI / 2;
+    }
+    function lerpAngle(a, b, t) {
+      let diff = b - a;
+      while (diff > Math.PI) diff -= 2 * Math.PI;
+      while (diff < -Math.PI) diff += 2 * Math.PI;
+      return a + diff * t;
+    }
+
+    const SEG_SCALE = 1.2;
+    const BODY_OFFSET = 0;
+    const BODY_RADIUS = 0.38;
+
+    function makeSeg(tex, yOrder, scale) {
+      scale = scale || SEG_SCALE;
+      const geo = new THREE.PlaneGeometry(scale, scale);
+      geo.rotateX(-Math.PI / 2);
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false });
+      const m = new THREE.Mesh(geo, mat);
+      m.renderOrder = yOrder;
+      m.position.y = 0.3;
+      scene.add(m);
+      return m;
+    }
+    function makeBodySphere(yOrder) {
+      const geo = new THREE.SphereGeometry(BODY_RADIUS, 12, 12);
+      const mat = new THREE.MeshBasicMaterial({ color: 0xd0d0d0 });
+      const m = new THREE.Mesh(geo, mat);
+      m.renderOrder = yOrder;
+      m.position.y = 0.3;
+      scene.add(m);
+      return m;
+    }
+
+    function segAngle(i) {
+      if (i === 0) return dirToAngle(direction.col, direction.row);
+      const dcol = snake[i - 1].col - snake[i].col;
+      const drow = snake[i - 1].row - snake[i].row;
+      return dirToAngle(dcol, drow);
+    }
+    function segAngleAt(i, sphereIdx) {
+      if (sphereIdx === 0 || i === 0) return segAngle(i);
+      if (i < snake.length - 1) {
+        const dcol = snake[i + 1].col - snake[i].col;
+        const drow = snake[i + 1].row - snake[i].row;
+        if (dcol !== 0 || drow !== 0) return dirToAngle(dcol, drow);
+      }
+      return segAngle(i);
+    }
+    function segWorldPos(i, dirOffset) {
+      dirOffset = dirOffset || 0;
+      const seg = snake[i];
+      const p = cellToWorld(seg.col, seg.row);
+      p.y = 0.3;
+      if (i > 0) {
+        const dcol = snake[i - 1].col - snake[i].col;
+        const drow = snake[i - 1].row - snake[i].row;
+        if (dcol !== 0 || drow !== 0) {
+          const len = Math.sqrt(dcol * dcol + drow * drow);
+          p.x += (-drow / len) * BODY_OFFSET;
+          p.z += (dcol / len) * BODY_OFFSET;
+          p.x += (dcol / len) * dirOffset;
+          p.z += (drow / len) * dirOffset;
+        }
+      }
+      return p;
+    }
+
+    function initSnakeMeshes() {
+      if (!headTex) return;
+      headMesh = makeSeg(headTex, 200);
+      const total = snake.length;
+      const bodyNeeded = Math.max(0, total - 1) * 2;
+      for (let i = 0; i < bodyNeeded; i++) bodyMeshes.push(makeBodySphere(100));
+      snake.forEach((s, i) => {
+        const objs = getObjs(i);
+        const offsets = i > 0 ? [-0.25, 0.25] : [0];
+        objs.forEach((obj, j) => {
+          if (!obj) return;
+          const p = segWorldPos(i, offsets[j] || 0);
+          obj.position.copy(p);
+          obj.userData.from = null;
+          const a = segAngleAt(i, j);
+          obj.rotation.y = a;
+          obj.userData.fromAngle = a;
+          obj.userData.toAngle = a;
+        });
+      });
+    }
 
     function syncSnakeMeshes() {
-      while (snakeMeshes.length < snake.length) {
-        const m = new THREE.Mesh(segGeo, snakeMat);
-        m.castShadow = true;
-        scene.add(m);
-        snakeMeshes.push(m);
+      if (!headMesh) return;
+      const total = snake.length;
+      const bodyNeeded = Math.max(0, total - 1) * 2;
+      while (bodyMeshes.length < bodyNeeded) bodyMeshes.push(makeBodySphere(100));
+      while (bodyMeshes.length > bodyNeeded) { const m = bodyMeshes.pop(); scene.remove(m); }
+      for (let i = 0; i < snake.length; i++) {
+        const objs = getObjs(i);
+        objs.forEach((obj, j) => {
+          if (obj && obj.userData.toAngle === undefined) {
+            const a = segAngleAt(i, j);
+            obj.rotation.y = a;
+            obj.userData.fromAngle = a;
+            obj.userData.toAngle = a;
+          }
+        });
       }
-      while (snakeMeshes.length > snake.length) {
-        const m = snakeMeshes.pop();
-        scene.remove(m);
-      }
-      snakeMeshes.forEach((m, i) => { m.material = i === 0 ? headMat : snakeMat; });
+    }
+
+    function getObjs(i) {
+      if (i === 0) return [headMesh];
+      return bodyMeshes.slice((i - 1) * 2, (i - 1) * 2 + 2);
+    }
+    function getObj(i) {
+      if (i === 0) return headMesh;
+      return bodyMeshes[(i - 1) * 2];
     }
 
     function setSnakeVisuals(t) {
+      if (!headMesh) return;
       const p = Math.min(1, t);
-      for (let i = 0; i < snakeMeshes.length && i < snake.length; i++) {
-        const m = snakeMeshes[i];
-        const seg = snake[i];
-        const to = cellToWorld(seg.col, seg.row);
-        to.y = 0.1;
-        const from = m.userData.from;
-        if (from) {
-          const dx = to.x - from.x;
-          const dz = to.z - from.z;
-          if (Math.abs(dx) > GRID/2 || Math.abs(dz) > GRID/2) {
-            m.position.copy(to);
+      for (let i = 0; i < snake.length; i++) {
+        const offsets = i > 0 ? [-0.25, 0.25] : [0];
+        const objs = getObjs(i);
+        objs.forEach((obj, j) => {
+          if (!obj) return;
+          // phase only on snake turns
+          const turning = i > 0 && i < snake.length - 1 && j === 0
+            && (snake[i].col - snake[i-1].col !== snake[i+1].col - snake[i].col
+             || snake[i].row - snake[i-1].row !== snake[i+1].row - snake[i].row);
+          const phase = turning ? 0.15 : 0;
+          const sp = phase ? Math.max(0, Math.min(1, (p - phase) / (1 - phase))) : p;
+          const to = segWorldPos(i, offsets[j] || 0);
+          const from = obj.userData.from;
+          if (from) {
+            const dx = to.x - from.x;
+            const dz = to.z - from.z;
+            if (Math.abs(dx) > GRID / 2 || Math.abs(dz) > GRID / 2) {
+              obj.position.copy(to);
+              obj.userData.from = to.clone();
+            } else {
+              obj.position.x = from.x + dx * sp;
+              obj.position.z = from.z + dz * sp;
+            }
           } else {
-            m.position.x = from.x + dx * p;
-            m.position.z = from.z + dz * p;
+            obj.position.copy(to);
           }
-          m.position.y = 0.1;
-        } else {
-          m.position.copy(to);
-        }
+          if (obj.userData.fromAngle !== undefined && obj.userData.toAngle !== undefined) {
+            const ap = (i > 0 && j === 0 && i < snake.length - 1
+              && (snake[i].col - snake[i-1].col !== snake[i+1].col - snake[i].col
+               || snake[i].row - snake[i-1].row !== snake[i+1].row - snake[i].row))
+              ? Math.max(0, Math.min(1, (p - 0.2) / 0.8))
+              : p;
+            obj.rotation.y = lerpAngle(obj.userData.fromAngle, obj.userData.toAngle, ap);
+          }
+        });
       }
     }
 
-    // init meshes
-    syncSnakeMeshes();
-    snake.forEach((seg, i) => {
-      const p = cellToWorld(seg.col, seg.row);
-      p.y = 0.1;
-      snakeMeshes[i].position.copy(p);
-      snakeMeshes[i].userData.from = null;
-    });
-
     // ----- Obstacles -----
-    const obsMat = new THREE.MeshStandardMaterial({
-      color: 0xcc3333, roughness: 0.7, metalness: 0.1,
-      emissive: 0x441111, emissiveIntensity: 0.1,
-    });
-    const obsGeo = new THREE.BoxGeometry(1, 0.6, 1);
+    let obsTex = null;
 
     function clearObstacles() {
       obstacleMeshes.forEach(m => { scene.remove(m); });
@@ -233,11 +387,12 @@
       const cell = free[Math.floor(Math.random() * free.length)];
       const k = key(cell.col, cell.row);
       obstacleKeys.add(k);
-      const m = new THREE.Mesh(obsGeo, obsMat);
+      const geo = new THREE.BoxGeometry(0.9, 0.6, 0.9);
+      const mat = new THREE.MeshStandardMaterial({ map: obsTex, roughness: 0.8, metalness: 0 });
+      const m = new THREE.Mesh(geo, mat);
       const p = cellToWorld(cell.col, cell.row);
       m.position.copy(p);
       m.position.y = 0.15;
-      m.castShadow = true;
       scene.add(m);
       obstacleMeshes.push(m);
       return true;
@@ -253,28 +408,129 @@
       spawnObstacles(cur);
     }
 
-    // initial obstacles — always 3-4
-    spawnObstacles(3 + Math.floor(Math.random() * 2));
-
     // ----- Food -----
-    const foodGeo = {
-      coin: new THREE.CylinderGeometry(0.35, 0.35, 0.1, 16),
-      gem: new THREE.BoxGeometry(0.6, 0.6, 0.6),
-      cat: new THREE.OctahedronGeometry(0.3),
+    let coinModel = null;
+
+    function autoFit(model) {
+      const box = new THREE.Box3().setFromObject(model);
+      const center = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z);
+      if (maxDim < 0.001) return;
+      const s = 1 / maxDim;
+      model.scale.set(s, s, s);
+      model.position.set(-center.x * s, -box.min.y * s, -center.z * s);
+    }
+
+    const GEM_DEFS = {
+      ruby:     { geo: new THREE.OctahedronGeometry(0.5),    color: '#cc2244', rotY: Math.PI / 6, rotX: -Math.PI / 5, shiny: true },
+      sapphire: { geo: new THREE.DodecahedronGeometry(0.5), color: '#2244cc' },
+      emerald:  { geo: new THREE.IcosahedronGeometry(0.5),  color: '#22aa66' },
+      amethyst: { geo: new THREE.TetrahedronGeometry(0.55), color: '#9944bb', rotY: Math.PI / 6, rotX: -Math.PI / 5, shiny: true },
     };
-    const foodMat = {
-      coin: new THREE.MeshStandardMaterial({ color: 0xffcc00, roughness: 0.2, metalness: 0.8, emissive: 0xffaa00, emissiveIntensity: 0.2 }),
-      gem: new THREE.MeshStandardMaterial({ color: 0xff8844, roughness: 0.5, metalness: 0, emissive: 0xff6622, emissiveIntensity: 0.1 }),
-      cat: new THREE.MeshStandardMaterial({ color: 0x44ff88, roughness: 0.1, metalness: 0.6, emissive: 0x22ff66, emissiveIntensity: 0.2 }),
-    };
+
+    function createGemTexture(baseColor) {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = baseColor;
+      ctx.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 30; i++) {
+        const x = Math.random() * 256, y = Math.random() * 256;
+        const r = 10 + Math.random() * 20;
+        ctx.beginPath();
+        for (let j = 0; j < 6; j++) {
+          const a = j * Math.PI / 3;
+          ctx[j === 0 ? 'moveTo' : 'lineTo'](x + r * Math.cos(a), y + r * Math.sin(a));
+        }
+        ctx.closePath();
+        ctx.fillStyle = Math.random() > 0.5 ? `rgba(255,255,255,${0.05 + Math.random() * 0.15})` : `rgba(0,0,0,${0.03 + Math.random() * 0.1})`;
+        ctx.fill();
+      }
+      return new THREE.CanvasTexture(c);
+    }
+
+    let catModel = null;
+    const CAT_SCALE = 0.9;
+
+    const foodGeo = {};
+    const foodMat = {};
+
+    function hexToRgba(hex, a) {
+      const r = parseInt(hex.slice(1,3), 16), g = parseInt(hex.slice(3,5), 16), b = parseInt(hex.slice(5,7), 16);
+      return `rgba(${r},${g},${b},${a})`;
+    }
+
+    function createGemMesh(type) {
+      const def = GEM_DEFS[type];
+      const tex = createGemTexture(def.color);
+      const mat = new THREE.MeshPhysicalMaterial({
+        map: tex,
+        color: new THREE.Color(def.color),
+        emissive: new THREE.Color(def.color),
+        emissiveIntensity: def.shiny ? 0.6 : 0.4,
+        roughness: def.shiny ? 0.1 : 0.2,
+        metalness: def.shiny ? 0.6 : 0.3,
+        clearcoat: def.shiny ? 0.8 : 0.4,
+        clearcoatRoughness: def.shiny ? 0.05 : 0.2,
+        envMapIntensity: def.shiny ? 1.5 : 1.0,
+        flatShading: true,
+      });
+      const mesh = new THREE.Mesh(def.geo, mat);
+      if (def.rotY) mesh.rotation.y = def.rotY;
+      if (def.rotX) mesh.rotation.x = def.rotX;
+      const gCanvas = document.createElement('canvas'); gCanvas.width = 64; gCanvas.height = 64;
+      const gCtx = gCanvas.getContext('2d');
+      const gg = gCtx.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gg.addColorStop(0, hexToRgba(def.color, 0.8));
+      gg.addColorStop(0.5, hexToRgba(def.color, 0.3));
+      gg.addColorStop(1, hexToRgba(def.color, 0));
+      gCtx.fillStyle = gg; gCtx.fillRect(0, 0, 64, 64);
+      const gTex = new THREE.CanvasTexture(gCanvas);
+      const gMat = new THREE.SpriteMaterial({ map: gTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+      const sprite = new THREE.Sprite(gMat);
+      sprite.scale.set(1, 1, 1);
+      sprite.position.y = -0.2;
+      mesh.add(sprite);
+      return mesh;
+    }
 
     function spawnFoodAt(col, row, type) {
-      const m = new THREE.Mesh(foodGeo[type], foodMat[type]);
-      const p = cellToWorld(col, row);
-      m.position.copy(p);
-      m.position.y = 0.2;
-      m.castShadow = true;
-      scene.add(m);
+      let m;
+      if (type === 'coin') {
+        const container = new THREE.Group();
+        const p = cellToWorld(col, row);
+        container.position.copy(p);
+        container.position.y = 0.2;
+        const instance = coinModel.clone();
+        instance.traverse(c => { if (c.isMesh) c.material = c.material.clone(); });
+        container.add(instance);
+        scene.add(container);
+        m = container;
+      } else if (type === 'gem') {
+        const container = new THREE.Group();
+        const p = cellToWorld(col, row);
+        container.position.copy(p);
+        container.position.y = 0.0;
+        const instance = catModel.clone();
+        instance.traverse(c => { if (c.isMesh) c.material = c.material.clone(); });
+        instance.rotation.x = -Math.PI / 2;
+        container.add(instance);
+        scene.add(container);
+        m = container;
+      } else if (GEM_DEFS[type]) {
+        m = createGemMesh(type);
+        const p = cellToWorld(col, row);
+        m.position.copy(p);
+        m.position.y = 0.2;
+        scene.add(m);
+      } else {
+        m = new THREE.Mesh(foodGeo[type], foodMat[type]);
+        const p = cellToWorld(col, row);
+        m.position.copy(p);
+        m.position.y = 0.2;
+        scene.add(m);
+      }
       foodItems.push({ col, row, type, mesh: m });
     }
 
@@ -287,20 +543,33 @@
       spawnFoodAt(cell.col, cell.row, type);
     }
 
-    // fill board with 2-3 food
-    for (let i = 0; i < 3; i++) spawnFood();
-
     // ----- Movement -----
     const dirMap = {
       ArrowUp:    { col: 0,  row: -1 },
       ArrowDown:  { col: 0,  row: 1  },
       ArrowLeft:  { col: -1, row: 0  },
       ArrowRight: { col: 1,  row: 0  },
+      w: { col: 0,  row: -1 },
+      W: { col: 0,  row: -1 },
+      s: { col: 0,  row: 1  },
+      S: { col: 0,  row: 1  },
+      a: { col: -1, row: 0  },
+      A: { col: -1, row: 0  },
+      d: { col: 1,  row: 0  },
+      D: { col: 1,  row: 0  },
     };
     document.addEventListener('keydown', e => {
+      if (e.key === ' ' || e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
+        e.preventDefault();
+        if (gameStarted && gameState === 'playing') {
+          isPaused = !isPaused;
+          pauseEl.style.opacity = isPaused ? '1' : '0';
+          pauseEl.style.pointerEvents = isPaused ? 'auto' : 'none';
+        }
+        return;
+      }
       const d = dirMap[e.key];
-      if (!d || gameState !== 'playing') return;
-      // prevent 180 degree turn
+      if (!d || gameState !== 'playing' || !gameStarted || isPaused) return;
       if (d.col === -direction.col && d.row === -direction.row) return;
       nextDir = d;
     });
@@ -337,16 +606,11 @@
           scene.remove(f.mesh);
           foodItems.splice(i, 1);
           score += f.type === 'gem' ? 5 : f.type === 'cat' ? 10 : 1;
-          growPending += f.type === 'cat' ? 3 : 1;
+          growPending += 1;
           ate = true;
           break;
         }
       }
-
-      // capture from positions
-      snakeMeshes.forEach(m => {
-        m.userData.from = m.position.clone();
-      });
 
       // insert new head
       snake.unshift({ col: cc, row: rr });
@@ -361,31 +625,69 @@
       // sync mesh count
       syncSnakeMeshes();
 
-      // snap new meshes (grown segments) to target
-      for (let i = 0; i < snakeMeshes.length; i++) {
-        if (!snakeMeshes[i].userData.from) {
-          const to = cellToWorld(snake[i].col, snake[i].row);
-          to.y = 0.1;
-          snakeMeshes[i].userData.from = to.clone();
+      // capture from positions and angles for interpolation
+      const allObjs = [];
+      for (let i = 0; i < snake.length; i++) allObjs.push(getObj(i));
+      allObjs.forEach(obj => {
+        if (!obj) return;
+        obj.userData.from = obj.position.clone();
+        obj.userData.fromAngle = obj.rotation.y;
+      });
+
+      // calculate new target angles for all segments
+      allObjs.forEach((obj, i) => {
+        if (!obj) return;
+        if (obj.userData.fromAngle === undefined) obj.userData.fromAngle = 0;
+        obj.userData.toAngle = segAngleAt(i, 0);
+      });
+
+      // snap newly grown segments to target
+      for (let i = 0; i < allObjs.length; i++) {
+        const obj = allObjs[i];
+        if (obj && !obj.userData.from) {
+          const to = segWorldPos(i);
+          obj.userData.from = to.clone();
+          obj.position.copy(to);
         }
       }
 
-      // portal wrap: teleport all meshes to exact new positions
+      // handle second body meshes (pairs)
+      for (let i = 1; i < snake.length; i++) {
+        const obj2 = bodyMeshes[(i - 1) * 2 + 1];
+        if (!obj2) continue;
+        if (!obj2.userData.from) {
+          const to = segWorldPos(i, 0.25);
+          obj2.userData.from = to.clone();
+          obj2.position.copy(to);
+        }
+        obj2.userData.from = obj2.position.clone();
+        obj2.userData.fromAngle = obj2.rotation.y;
+        obj2.userData.toAngle = segAngleAt(i, 1);
+      }
+
+      // portal wrap: teleport all sprites to exact new positions
       if (cc !== head.col + direction.col || rr !== head.row + direction.row) {
-        snakeMeshes.forEach((m, i) => {
-          if (i < snake.length) {
-            const to = cellToWorld(snake[i].col, snake[i].row);
-            to.y = 0.1;
-            m.userData.from = to.clone();
+        allObjs.forEach((obj, i) => {
+          if (obj && i < snake.length) {
+            const to = segWorldPos(i);
+            obj.position.copy(to);
+            obj.userData.from = to.clone();
           }
         });
+        for (let i = 1; i < snake.length; i++) {
+          const obj2 = bodyMeshes[(i - 1) * 2 + 1];
+          if (!obj2) continue;
+          const to = segWorldPos(i, 0.25);
+          obj2.position.copy(to);
+          obj2.userData.from = to.clone();
+        }
       }
 
       // spawn new food if ate
       if (ate) spawnFood();
 
       // speed up
-      speed = Math.max(100, speed - 0.8);
+      speed = Math.max(100, speed - 0.2);
 
       updateScoreUI();
     }
@@ -400,30 +702,43 @@
     }
     updateScoreUI();
 
+    // pause overlay
+    const pauseEl = document.createElement('div');
+    pauseEl.style.cssText = 'position:fixed; inset:0; z-index:10; opacity:0; pointer-events:none; transition:opacity 0.3s;';
+    pauseEl.innerHTML = '<div id="pause-bg" style="position:fixed; inset:0; background:black no-repeat center/contain; display:flex; align-items:center; justify-content:center;"></div>';
+    document.body.appendChild(pauseEl);
+    const pauseBg = document.getElementById('pause-bg');
+    const pauseImg = new Image();
+    pauseImg.onload = () => { pauseBg.style.backgroundImage = 'url(' + pauseImg.src + ')'; };
+    pauseImg.src = enc('ассеты/пауза .PNG');
+    pauseBg.addEventListener('click', () => {
+      if (gameStarted && gameState === 'playing' && isPaused) {
+        isPaused = false;
+        pauseEl.style.opacity = '0';
+        pauseEl.style.pointerEvents = 'none';
+      }
+    });
+
     // game over overlay
     const goEl = document.createElement('div');
-    goEl.style.cssText = 'position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; background:rgba(0,0,0,0.8); z-index:10; opacity:0; pointer-events:none; transition:opacity 0.4s;';
-    goEl.innerHTML = '<div style="font-size:48px; font-weight:700; color:#ff4444; margin-bottom:8px;">Игра окончена</div><div id="final-score" style="font-size:22px; color:#aaa; margin-bottom:24px;"></div><button id="restart-btn" style="padding:10px 32px; font-size:16px; border:2px solid #00ff88; background:transparent; color:#00ff88; border-radius:6px; cursor:pointer;">Заново</button>';
+    goEl.style.cssText = 'position:fixed; inset:0; z-index:10; opacity:0; pointer-events:none; transition:opacity 0.4s;';
+    goEl.innerHTML = '<div id="go-bg" style="position:fixed; inset:0; background:black no-repeat center/contain; display:flex; align-items:center; justify-content:center;"><button id="restart-btn" style="position:absolute; width:18%; height:8%; left:41%; top:55%; background:transparent; border:none; cursor:pointer;"></button></div>';
     document.body.appendChild(goEl);
-    const goContainer = goEl;
-    const finalScoreEl = goContainer.querySelector('#final-score');
-    goContainer.querySelector('#restart-btn').addEventListener('click', () => location.reload());
+    const goBg = document.getElementById('go-bg');
+    const goImg = new Image();
+    goImg.onload = () => { goBg.style.backgroundImage = 'url(' + goImg.src + ')'; };
+    goImg.src = enc('ассеты/проигрыш .PNG');
+    goBg.querySelector('#restart-btn').addEventListener('click', () => location.reload());
 
     function gameOver() {
       gameState = 'gameover';
-      finalScoreEl.textContent = `Счёт: ${score}`;
-      goContainer.style.opacity = '1';
-      goContainer.style.pointerEvents = 'auto';
+      goEl.style.opacity = '1';
+      goEl.style.pointerEvents = 'auto';
     }
 
     // ----- Resize -----
     window.addEventListener('resize', () => {
-      const a = window.innerWidth / window.innerHeight;
-      camera.left = -frustum * a;
-      camera.right = frustum * a;
-      camera.top = frustum;
-      camera.bottom = -frustum;
-      camera.updateProjectionMatrix();
+      fitCamera();
       renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
@@ -432,7 +747,7 @@
     let moveProgress = 0;
     function animate(time) {
       requestAnimationFrame(animate);
-      if (gameState === 'playing') {
+      if (snakeReady && gameState === 'playing' && !isPaused && gameStarted) {
         if (lastTime === 0) lastTime = time;
         const delta = time - lastTime;
         lastTime = time;
@@ -446,6 +761,119 @@
       renderer.render(scene, camera);
     }
     requestAnimationFrame(animate);
+
+    const loadingEl = document.createElement('div');
+    loadingEl.style.cssText = 'position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; background:#0f0f1a; z-index:20; font-family:sans-serif; color:#888; font-size:14px;';
+    loadingEl.innerHTML = '<div style="margin-bottom:12px;">Загрузка...</div><div style="width:200px; height:4px; background:#2a2a4a; border-radius:2px; overflow:hidden;"><div id="load-bar" style="width:0%; height:100%; background:#3b82f6; border-radius:2px; transition:width 0.3s;"></div></div>';
+    document.body.appendChild(loadingEl);
+    const loadBar = document.getElementById('load-bar');
+    let loadCount = 0;
+    const LOAD_TOTAL = 5;
+    function progress() { loadCount++; loadBar.style.width = Math.round(loadCount / LOAD_TOTAL * 100) + '%'; }
+
+    async function start() {
+      const tl = new THREE.TextureLoader();
+      const loadTex = path => new Promise(resolve => tl.load(enc(path), resolve));
+
+      // load all assets in parallel
+      const [headTexP, obsTexP, coinFbxP, catFbxP] = await Promise.all([
+        loadTex('ассеты/змея/голова .png'),
+        loadTex('ассеты/текстура камня/Floor/FloorDeffuse.png'),
+        fbxLoader.loadAsync(enc('ассеты/монета/source/coin.fbx')),
+        fbxLoader.loadAsync(enc('ассеты/котик/source/cat7.fbx')),
+      ]);
+
+      headTex = headTexP;
+      progress();
+      obsTex = obsTexP;
+      obsTex.colorSpace = THREE.SRGBColorSpace;
+      progress();
+
+      // coin textures
+      try {
+        const coinTex = await tl.loadAsync(enc('ассеты/монета/textures/albedo.png'));
+        coinTex.colorSpace = THREE.SRGBColorSpace;
+        coinFbxP.traverse(child => {
+          if (child.isMesh) {
+            child.material = new THREE.MeshStandardMaterial({ map: coinTex, roughness: 0.6, metalness: 0.1 });
+          }
+        });
+        autoFit(coinFbxP);
+        coinModel = coinFbxP;
+      } catch (e) {
+        const fb = new THREE.MeshStandardMaterial({ color: 0xffcc00, roughness: 0.2, metalness: 0.8, emissive: 0xffaa00, emissiveIntensity: 0.2 });
+        const m = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.1, 16), fb);
+        coinModel = new THREE.Group(); coinModel.add(m);
+        console.warn('Coin tex fallback', e);
+      }
+      progress();
+
+      // cat textures
+      try {
+        const TEX_BASE = enc('ассеты/котик/textures/');
+        const texRules = [
+          { keyword: 'Body',     color: 'Body.png',          normal: null },
+          { keyword: 'Head',     color: 'Head.png',          normal: 'Head_normal_2K.png' },
+          { keyword: 'LeftArm',  color: 'LeftArm_Color.png', normal: 'LeftArm_Normal.png' },
+          { keyword: 'RightArm', color: 'RightArm_Color.png', normal: 'RightArm_Normal.png' },
+          { keyword: 'Coin',     color: 'Coin_Color.png',    normal: 'Coin_Normal_2k.png' },
+        ];
+        const texCache = {};
+        async function getTex(path, cs) {
+          if (!texCache[path]) { texCache[path] = await tl.loadAsync(path); if (cs) texCache[path].colorSpace = cs; }
+          return texCache[path];
+        }
+        const promises = [];
+        catFbxP.traverse(child => {
+          if (!child.isMesh) return;
+          promises.push((async () => {
+            const matName = child.material?.name || '';
+            for (const rule of texRules) {
+              if (matName.toLowerCase().includes(rule.keyword.toLowerCase())) {
+                const colorTex = rule.color ? await getTex(TEX_BASE + rule.color, THREE.SRGBColorSpace) : null;
+                const normalTex = rule.normal ? await getTex(TEX_BASE + rule.normal, THREE.LinearSRGBColorSpace) : null;
+                child.material = new THREE.MeshStandardMaterial({ map: colorTex, normalMap: normalTex, roughness: 0.6, metalness: 0.1 });
+                return;
+              }
+            }
+          })());
+        });
+        await Promise.all(promises);
+        const box = new THREE.Box3().setFromObject(catFbxP);
+        const size = box.getSize(new THREE.Vector3());
+        const maxDim = Math.max(size.x, size.y, size.z);
+        const s = maxDim > 0.001 ? CAT_SCALE / maxDim : 1;
+        const center = box.getCenter(new THREE.Vector3());
+        catFbxP.scale.set(s, s, s);
+        catFbxP.position.set(-center.x * s, -box.min.y * s, -center.z * s);
+        catModel = catFbxP;
+      } catch (e) {
+        const fb = new THREE.MeshStandardMaterial({ color: 0xff8844, roughness: 0.5, metalness: 0 });
+        const m = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.6), fb);
+        catModel = new THREE.Group(); catModel.add(m);
+        console.warn('Cat fallback', e);
+      }
+      progress();
+
+      initSnakeMeshes();
+      snakeReady = true;
+      spawnObstacles(3 + Math.floor(Math.random() * 2));
+      progress();
+      for (let i = 0; i < 3; i++) spawnFood();
+      progress();
+
+      loadingEl.style.background = 'none';
+      loadingEl.innerHTML = '<div id="menu-bg" style="position:fixed; inset:0; background:black no-repeat center/contain; display:flex; align-items:center; justify-content:center;"><button id="start-btn" style="position:absolute; width:18%; height:8%; left:41%; top:55%; background:transparent; border:none; cursor:pointer;"></button></div>';
+      const menuImg = document.getElementById('menu-bg');
+      const img = new Image();
+      img.onload = () => { menuImg.style.backgroundImage = 'url(' + img.src + ')'; };
+      img.src = enc('ассеты/главное меню .PNG');
+      loadingEl.querySelector('#start-btn').addEventListener('click', () => {
+        loadingEl.remove();
+        gameStarted = true;
+      });
+    }
+    start();
   </script>
 </body>
 </html>
