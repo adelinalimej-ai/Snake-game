@@ -303,7 +303,16 @@
       if (!headMesh) return;
       const total = snake.length;
       const bodyNeeded = Math.max(0, total - 1) * 2;
-      while (bodyMeshes.length < bodyNeeded) bodyMeshes.push(makeBodySphere(100));
+      while (bodyMeshes.length < bodyNeeded) {
+        const sphere = makeBodySphere(100);
+        // place new sphere at tail position so it doesn't fly from origin
+        if (snake.length > 1) {
+          const tailPos = segWorldPos(snake.length - 1);
+          sphere.position.copy(tailPos);
+          sphere.userData.from = tailPos.clone();
+        }
+        bodyMeshes.push(sphere);
+      }
       while (bodyMeshes.length > bodyNeeded) { const m = bodyMeshes.pop(); scene.remove(m); }
       for (let i = 0; i < snake.length; i++) {
         const objs = getObjs(i);
@@ -561,10 +570,21 @@
     document.addEventListener('keydown', e => {
       if (e.key === ' ' || e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
         e.preventDefault();
+        // start screen
+        const startBtn = document.getElementById('start-btn');
+        if (startBtn && !gameStarted) { startBtn.click(); return; }
+        // pause toggle in game
         if (gameStarted && gameState === 'playing') {
           isPaused = !isPaused;
           pauseEl.style.opacity = isPaused ? '1' : '0';
           pauseEl.style.pointerEvents = isPaused ? 'auto' : 'none';
+          return;
+        }
+        // game over → restart
+        if (gameState === 'gameover') {
+          const rb = document.getElementById('restart-btn');
+          if (rb) rb.click();
+          return;
         }
         return;
       }
