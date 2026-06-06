@@ -11,19 +11,19 @@
     #ui { position: fixed; inset: 0; pointer-events: none; }
     #ui > * { pointer-events: auto; }
     #top-bar {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 5;
       display: flex; align-items: center; justify-content: space-between;
-      padding: 12px 20px; background: rgba(15,15,26,0.85); backdrop-filter: blur(8px);
-      border-bottom: 1px solid #2a2a4a;
+      padding: 8px 16px; pointer-events: none;
     }
-    #top-bar a { color: #888; text-decoration: none; font-size: 13px; transition: color 0.2s; }
-    #top-bar a:hover { color: #00ff88; }
-    #top-bar .logo { font-size: 14px; font-weight: 600; color: #e0e0e0; letter-spacing: 0.5px; }
+    #score-display { color: #fff; font-size: 20px; font-weight: 700; text-shadow: 0 0 8px rgba(0,0,0,0.8); }
+    #highscore-display { color: #ffcc00; font-size: 20px; font-weight: 700; text-shadow: 0 0 8px rgba(0,0,0,0.8); }
   </style>
 </head>
 <body>
     <div id="ui">
       <div id="top-bar">
-        <span class="logo">Сокровище поднебесной</span>
+        <span id="score-display">0</span>
+        <span id="highscore-display">0</span>
       </div>
     </div>
 
@@ -719,15 +719,26 @@
       updateScoreUI();
     }
 
-    // ----- UI -----
-    const scoreEl = document.createElement('span');
-    scoreEl.style.cssText = 'color:#fff; font-size:15px; font-weight:600; letter-spacing:0.5px;';
-    document.querySelector('#top-bar').appendChild(scoreEl);
+    // ----- UI & High Score -----
+    const scoreDisplay = document.getElementById('score-display');
+    const highscoreDisplay = document.getElementById('highscore-display');
+    let highScore = parseInt(localStorage.getItem('snakeHighScore') || '0', 10);
+    highscoreDisplay.textContent = highScore;
 
     function updateScoreUI() {
-      scoreEl.textContent = `Очки: ${score}`;
+      scoreDisplay.textContent = score;
     }
     updateScoreUI();
+
+    function saveHighScore() {
+      if (score > highScore) {
+        highScore = score;
+        localStorage.setItem('snakeHighScore', String(highScore));
+        highscoreDisplay.textContent = highScore;
+        return true;
+      }
+      return false;
+    }
 
     // pause overlay
     const pauseEl = document.createElement('div');
@@ -737,7 +748,7 @@
     const pauseBg = document.getElementById('pause-bg');
     const pauseImg = new Image();
     pauseImg.onload = () => { pauseBg.style.backgroundImage = 'url(' + pauseImg.src + ')'; };
-    pauseImg.src = enc('ассеты/пауза .PNG');
+    pauseImg.src = enc('ассеты/пауза.PNG');
     pauseBg.addEventListener('click', () => {
       if (gameStarted && gameState === 'playing' && isPaused) {
         isPaused = false;
@@ -746,22 +757,25 @@
       }
     });
 
-    // game over overlay
+    // game over overlays
     const goEl = document.createElement('div');
     goEl.style.cssText = 'position:fixed; inset:0; z-index:10; opacity:0; pointer-events:none; transition:opacity 0.4s;';
     goEl.innerHTML = '<div id="go-bg" style="position:fixed; inset:0; background:black no-repeat center/contain; display:flex; align-items:center; justify-content:center;"><button id="restart-btn" style="position:absolute; width:18%; height:8%; left:41%; top:55%; background:transparent; border:none; cursor:pointer;"></button></div>';
     document.body.appendChild(goEl);
     const goBg = document.getElementById('go-bg');
     const goImg = new Image();
-    goImg.onload = () => { goBg.style.backgroundImage = 'url(' + goImg.src + ')'; };
-    goImg.src = enc('ассеты/проигрыш .PNG');
-    goBg.querySelector('#restart-btn').addEventListener('click', () => location.reload());
+    goImg.src = enc('ассеты/проигрыш.PNG');
+    const goRecordImg = new Image();
+    goRecordImg.src = enc('ассеты/проигрыш с рекордом.PNG');
 
     function gameOver() {
       gameState = 'gameover';
+      const isNewRecord = saveHighScore();
+      goBg.style.backgroundImage = 'url(' + (isNewRecord ? goRecordImg.src : goImg.src) + ')';
       goEl.style.opacity = '1';
       goEl.style.pointerEvents = 'auto';
     }
+    goBg.querySelector('#restart-btn').addEventListener('click', () => location.reload());
 
     // ----- Resize -----
     window.addEventListener('resize', () => {
@@ -894,7 +908,7 @@
       const menuImg = document.getElementById('menu-bg');
       const img = new Image();
       img.onload = () => { menuImg.style.backgroundImage = 'url(' + img.src + ')'; };
-      img.src = enc('ассеты/главное меню .PNG');
+      img.src = enc('ассеты/главное меню.PNG');
       loadingEl.querySelector('#start-btn').addEventListener('click', () => {
         loadingEl.remove();
         gameStarted = true;
