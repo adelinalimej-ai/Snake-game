@@ -567,6 +567,12 @@
       d: { col: 1,  row: 0  },
       D: { col: 1,  row: 0  },
     };
+    const codeMap = {
+      KeyW: { col: 0,  row: -1 },
+      KeyS: { col: 0,  row: 1  },
+      KeyA: { col: -1, row: 0  },
+      KeyD: { col: 1,  row: 0  },
+    };
     document.addEventListener('keydown', e => {
       if (e.key === ' ' || e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
         e.preventDefault();
@@ -588,7 +594,8 @@
         }
         return;
       }
-      const d = dirMap[e.key];
+      let d = dirMap[e.key];
+      if (!d) d = codeMap[e.code];
       if (!d || gameState !== 'playing' || !gameStarted || isPaused) return;
       if (d.col === -direction.col && d.row === -direction.row) return;
       nextDir = d;
