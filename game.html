@@ -113,6 +113,13 @@
         gc.fillRect(c * cell, r * cell, cell, cell);
       }
     }
+    gc.strokeStyle = '#000';
+    gc.lineWidth = 1;
+    for (let i = 0; i <= GRID; i++) {
+      const p = i * cell;
+      gc.beginPath(); gc.moveTo(p, 0); gc.lineTo(p, CS); gc.stroke();
+      gc.beginPath(); gc.moveTo(0, p); gc.lineTo(CS, p); gc.stroke();
+    }
     const gridTex = new THREE.CanvasTexture(gridCanvas);
     gridTex.wrapS = gridTex.wrapT = THREE.ClampToEdgeWrapping;
     const gridMat = new THREE.MeshBasicMaterial({ map: gridTex, transparent: true, depthWrite: false });
